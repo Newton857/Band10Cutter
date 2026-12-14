@@ -8,6 +8,7 @@
 
     <!-- Top Header -->
     <LinearLayout
+        android:id="@+id/layoutHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/brand_primary"
@@ -297,6 +298,7 @@
 
     <!-- Sticky Bottom Action Bar -->
     <LinearLayout
+        android:id="@+id/layoutBottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/brand_card"

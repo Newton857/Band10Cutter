@@ -304,9 +304,14 @@ object ImageProcessor {
         val sliceH = rect.bottom - rect.top
         val sub = Bitmap.createBitmap(scaled, 0, rect.top, plan.scaledWidth, sliceH)
         val pageCanvasBmp = Bitmap.createBitmap(plan.scaledWidth, plan.pageHeight, Bitmap.Config.ARGB_8888)
+        val effectiveBg = if (options.invertForOled) {
+            if (baseBg == Color.WHITE) Color.BLACK else Color.WHITE
+        } else {
+            baseBg
+        }
         try {
             val canvas = Canvas(pageCanvasBmp)
-            canvas.drawColor(baseBg)
+            canvas.drawColor(effectiveBg)
             val offsetY = max(0f, (plan.pageHeight - sliceH) / 2f)
 
             val paint = Paint(Paint.FILTER_BITMAP_FLAG)

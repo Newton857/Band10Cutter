@@ -16,6 +16,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.band10.cutter.databinding.ActivityMainBinding
@@ -47,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applySystemBarInsets()
 
         setupRecyclerView()
         setupListeners()
@@ -64,6 +67,27 @@ class MainActivity : AppCompatActivity() {
         processJob?.cancel()
         releaseCurrentBitmaps()
         super.onDestroy()
+    }
+
+    private fun applySystemBarInsets() {
+        val headerBaseTop = binding.layoutHeader.paddingTop
+        val bottomBaseBottom = binding.layoutBottomBar.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.layoutHeader.setPadding(
+                binding.layoutHeader.paddingLeft,
+                headerBaseTop + bars.top,
+                binding.layoutHeader.paddingRight,
+                binding.layoutHeader.paddingBottom,
+            )
+            binding.layoutBottomBar.setPadding(
+                binding.layoutBottomBar.paddingLeft,
+                binding.layoutBottomBar.paddingTop,
+                binding.layoutBottomBar.paddingRight,
+                bottomBaseBottom + bars.bottom,
+            )
+            insets
+        }
     }
 
     private fun setupRecyclerView() {
