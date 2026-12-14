@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">手环切图</string>
+    <string name="app_subtitle">小米手环 10 专用 · 防卡顿清晰切图</string>
+    <string name="btn_pick_images">选择截图（支持多张）</string>
+    <string name="btn_save_gallery">一键存入「手环切图」相册</string>
+    <string name="btn_clear_saved">清空已存切图 (%1$d)</string>
+    <string name="summary_empty_title">还没选择截图</string>
+    <string name="summary_empty_desc">点下面蓝色大按钮选 PDF/笔记截图，自动切好适配手环 10，不再卡死。</string>
+    <string name="section_preview">切图预览（点小图可放大看清字）</string>
+    <string name="section_settings">切图设置（v0.1 调试开关）</string>
+    <string name="label_preset">清晰度档位</string>
+    <string name="preset_hd">高清看字\n424×1040</string>
+    <string name="preset_safe">极速最稳\n212×520</string>
+    <string name="label_orientation">观看方向</string>
+    <string name="orientation_landscape">横屏 90°\n字大 2.4 倍</string>
+    <string name="orientation_portrait">竖屏原样\n不旋转</string>
+    <string name="switch_trim_margins">自动裁掉状态栏和白边</string>
+    <string name="switch_enhance_text">文字对比度增强（小字更锐利）</string>
+    <string name="switch_invert_oled">黑底白字反色（手环护眼省电）</string>
+    <string name="processing_hint">正在切图压缩，请稍候…</string>
+    <string name="saving_hint">正在存入「手环切图」相册…</string>
+</resources>

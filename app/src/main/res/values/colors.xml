@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#1565C0</color>
+    <color name="brand_on_primary">#FFFFFF</color>
+    <color name="brand_primary_container">#D6E4FF</color>
+    <color name="brand_on_primary_container">#001B3E</color>
+    <color name="brand_surface">#F5F7FA</color>
+    <color name="brand_card">#FFFFFF</color>
+    <color name="brand_text_primary">#111827</color>
+    <color name="brand_text_secondary">#4B5563</color>
+    <color name="brand_success">#15803D</color>
+    <color name="brand_success_bg">#DCFCE7</color>
+    <color name="brand_danger">#B91C1C</color>
+    <color name="brand_divider">#E5E7EB</color>
+    <color name="ic_launcher_bg">#1565C0</color>
+</resources>

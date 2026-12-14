@@ -1,0 +1,12 @@
+.android-toolchain/
+.gradle/
+build/
+app/build/
+dist/
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+.DS_Store
+Thumbs.db
