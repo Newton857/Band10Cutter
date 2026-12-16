@@ -61,7 +61,7 @@ try {
         $apkSrc = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
         $distDir = Join-Path $root 'dist'
         New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-        $apkDst = Join-Path $distDir 'Band10Cutter-v0.1.0-demo.apk'
+        $apkDst = Join-Path $distDir 'Band10Cutter-v0.1.1-demo.apk'
         Copy-Item $apkSrc $apkDst -Force
 
         $sizeMb = [math]::Round((Get-Item $apkDst).Length / 1MB, 2)
