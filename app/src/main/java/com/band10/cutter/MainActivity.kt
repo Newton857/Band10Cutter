@@ -32,16 +32,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var previewAdapter: SlicePreviewAdapter
 
-    private var selectedUris: List<Uri> = emptyList()
-    private var currentResult: ProcessBatchResult? = null
-    private var processJob: Job? = null
+    private val loadedSources = mutableListOf<LoadedSourceImage>()
+    private var currentSourceIndex = 0
+    private val lastRegionPerSource = mutableMapOf<Int, CropRegion>()
+
+    private val capturedSpecs = mutableListOf<CapturedSliceSpec>()
+    private val renderedSlices = mutableListOf<ProcessedSlice>()
+    private var nextSliceId = 1L
+
+    private var activeJob: Job? = null
 
     private val pickMultipleImages = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(20)
     ) { uris ->
         if (uris.isNotEmpty()) {
-            selectedUris = uris
-            triggerReprocess()
+            loadNewImages(uris)
         }
     }
 
@@ -64,8 +69,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        processJob?.cancel()
-        releaseCurrentBitmaps()
+        activeJob?.cancel()
+        releaseAllBitmaps()
         super.onDestroy()
     }
 
@@ -91,9 +96,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupRecyclerView() {
-        previewAdapter = SlicePreviewAdapter { index, slice ->
-            showFullScreenPreview(index, slice)
-        }
+        previewAdapter = SlicePreviewAdapter(
+            onItemClick = { index, slice -> showFullScreenPreview(index, slice) },
+            onDeleteClick = { index, slice -> removeSliceAt(index, slice) },
+        )
         binding.recyclerPreviews.apply {
             layoutManager = LinearLayoutManager(this@MainActivity, LinearLayoutManager.HORIZONTAL, false)
             adapter = previewAdapter
@@ -107,26 +113,60 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        binding.cropView.onZoomChanged = { zoom ->
+            binding.txtZoomBadge.text = String.format(Locale.US, "%.1f×", zoom)
+        }
+
+        binding.btnPrevSource.setOnClickListener {
+            if (currentSourceIndex > 0) {
+                switchToSource(currentSourceIndex - 1)
+            }
+        }
+
+        binding.btnNextSource.setOnClickListener {
+            if (currentSourceIndex < loadedSources.lastIndex) {
+                switchToSource(currentSourceIndex + 1)
+            }
+        }
+
+        binding.btnCaptureSlice.setOnClickListener {
+            captureCurrentFrame()
+        }
+
+        binding.btnStepDown.setOnClickListener {
+            stepCropWindowDown()
+        }
+
+        binding.btnResetWidth.setOnClickListener {
+            binding.cropView.resetToFitWidth()
+        }
+
+        binding.btnAutoSliceCurrent.setOnClickListener {
+            autoSliceCurrentSource()
+        }
+
+        binding.btnClearQueue.setOnClickListener {
+            clearCapturedQueue()
+        }
+
         binding.togglePreset.addOnButtonCheckedListener { _, _, isChecked ->
-            if (isChecked && selectedUris.isNotEmpty()) {
-                triggerReprocess()
+            if (isChecked && capturedSpecs.isNotEmpty()) {
+                rerenderCapturedQueue()
             }
         }
 
-        binding.toggleOrientation.addOnButtonCheckedListener { _, _, isChecked ->
-            if (isChecked && selectedUris.isNotEmpty()) {
-                triggerReprocess()
+        binding.toggleDisplayMode.addOnButtonCheckedListener { _, _, isChecked ->
+            if (isChecked && capturedSpecs.isNotEmpty()) {
+                rerenderCapturedQueue()
             }
         }
 
-        binding.switchTrimMargins.setOnCheckedChangeListener { _, _ ->
-            if (selectedUris.isNotEmpty()) triggerReprocess()
-        }
         binding.switchEnhanceText.setOnCheckedChangeListener { _, _ ->
-            if (selectedUris.isNotEmpty()) triggerReprocess()
+            if (capturedSpecs.isNotEmpty()) rerenderCapturedQueue()
         }
+
         binding.switchInvertOled.setOnCheckedChangeListener { _, _ ->
-            if (selectedUris.isNotEmpty()) triggerReprocess()
+            if (capturedSpecs.isNotEmpty()) rerenderCapturedQueue()
         }
 
         binding.btnSaveGallery.setOnClickListener {
@@ -144,15 +184,14 @@ class MainActivity : AppCompatActivity() {
         } else {
             QualityPreset.HD_424
         }
-        val orientation = if (binding.toggleOrientation.checkedButtonId == R.id.btnOrientPortrait) {
-            BandOrientation.PORTRAIT
+        val displayMode = if (binding.toggleDisplayMode.checkedButtonId == R.id.btnDisplayPortrait) {
+            BandDisplayMode.BAND_PORTRAIT_UNROTATED
         } else {
-            BandOrientation.LANDSCAPE_90
+            BandDisplayMode.BAND_LANDSCAPE_ROTATED_90
         }
         return ProcessOptions(
-            orientation = orientation,
+            displayMode = displayMode,
             preset = preset,
-            trimMargins = binding.switchTrimMargins.isChecked,
             enhanceText = binding.switchEnhanceText.isChecked,
             invertForOled = binding.switchInvertOled.isChecked,
         )
@@ -171,8 +210,7 @@ class MainActivity : AppCompatActivity() {
             else -> emptyList()
         }
         if (incoming.isNotEmpty()) {
-            selectedUris = incoming
-            triggerReprocess()
+            loadNewImages(incoming)
         }
     }
 
@@ -194,31 +232,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun triggerReprocess() {
-        val uris = selectedUris
-        if (uris.isEmpty()) return
-        val options = currentOptions()
-
-        processJob?.cancel()
-        processJob = lifecycleScope.launch {
-            setBusy(true, getString(R.string.processing_hint))
+    private fun loadNewImages(uris: List<Uri>) {
+        activeJob?.cancel()
+        activeJob = lifecycleScope.launch {
+            setBusy(true, getString(R.string.loading_hint))
             try {
-                val result = withContext(Dispatchers.Default) {
-                    ImageProcessor.processImages(applicationContext, uris, options)
+                val loaded = withContext(Dispatchers.IO) {
+                    uris.map { uri -> ImageProcessor.loadSourceImage(applicationContext, uri) }
                 }
-                previewAdapter.submitList(emptyList())
-                releaseCurrentBitmaps()
-                currentResult = result
-                previewAdapter.submitList(result.slices)
-                updateSummaryCard(result, options)
-                binding.layoutPreviewSection.visibility =
-                    if (result.slices.isNotEmpty()) View.VISIBLE else View.GONE
-                binding.btnSaveGallery.isEnabled = result.slices.isNotEmpty()
+                releaseAllBitmaps()
+                loadedSources.addAll(loaded)
+                currentSourceIndex = 0
+                lastRegionPerSource.clear()
+
+                binding.cardEmptySummary.visibility = View.GONE
+                binding.cardCropper.visibility = View.VISIBLE
+                showCurrentSourceInCropper()
+                refreshQueueUi()
             } catch (e: Exception) {
                 Toast.makeText(
                     this@MainActivity,
-                    "处理失败：${e.message ?: "未知错误"}",
-                    Toast.LENGTH_LONG
+                    "载入失败：${e.message ?: "未知错误"}",
+                    Toast.LENGTH_LONG,
                 ).show()
             } finally {
                 setBusy(false)
@@ -226,74 +261,283 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateSummaryCard(result: ProcessBatchResult, options: ProcessOptions) {
-        val srcCount = result.sources.size
-        val totalSrcBytes = result.sources.sumOf { it.sizeBytes }
-        val first = result.sources.firstOrNull()
-        val srcDesc = if (srcCount == 1 && first != null) {
-            String.format(
-                Locale.US,
-                "原图：%d×%d · %.2f MB",
-                first.width,
-                first.height,
-                totalSrcBytes / (1024f * 1024f)
-            )
-        } else {
-            String.format(
-                Locale.US,
-                "已选 %d 张截图 · 共 %.2f MB",
-                srcCount,
-                totalSrcBytes / (1024f * 1024f)
-            )
+    private fun switchToSource(newIndex: Int) {
+        if (newIndex !in loadedSources.indices || newIndex == currentSourceIndex) return
+        binding.cropView.getCurrentCropRegion()?.let {
+            lastRegionPerSource[currentSourceIndex] = it
         }
+        currentSourceIndex = newIndex
+        showCurrentSourceInCropper()
+    }
 
-        val sliceCount = result.slices.size
-        val maxKb = (result.slices.maxOfOrNull { it.jpegBytes.size } ?: 0).let { (it + 1023) / 1024 }
-        val totalKb = result.slices.sumOf { it.jpegBytes.size }.let { (it + 1023) / 1024 }
+    private fun showCurrentSourceInCropper() {
+        val src = loadedSources.getOrNull(currentSourceIndex) ?: return
+        val savedRegion = lastRegionPerSource[currentSourceIndex]
+        binding.cropView.setImageBitmap(src.previewBitmap, savedRegion)
+        updateCapturedBandsForCurrentSource()
 
-        binding.txtSummaryTitle.text = String.format(
+        binding.txtSourceIndicator.text = String.format(
             Locale.US,
-            "已切好 %d 张（%d×%d）",
-            sliceCount,
-            options.preset.shortSide,
-            options.preset.longSide
+            "第 %d/%d 张 · %d×%d",
+            currentSourceIndex + 1,
+            loadedSources.size,
+            src.info.width,
+            src.info.height,
         )
-        binding.txtSummaryDesc.text = String.format(
-            Locale.US,
-            "%s\n切图后最大单张 %d KB（共 %d KB），可直接存相册导入手环。",
-            srcDesc,
-            maxKb,
-            totalKb
+        binding.btnPrevSource.isEnabled = currentSourceIndex > 0
+        binding.btnNextSource.isEnabled = currentSourceIndex < loadedSources.lastIndex
+    }
+
+    private fun updateCapturedBandsForCurrentSource() {
+        val bands = capturedSpecs
+            .filter { it.sourceIndex == currentSourceIndex }
+            .map { it.cropRegion.top to it.cropRegion.bottom }
+        binding.cropView.setCapturedBands(bands)
+    }
+
+    private fun captureCurrentFrame() {
+        val source = loadedSources.getOrNull(currentSourceIndex) ?: return
+        val region = binding.cropView.getCurrentCropRegion() ?: return
+        val options = currentOptions()
+        val spec = CapturedSliceSpec(
+            id = nextSliceId++,
+            sourceIndex = currentSourceIndex,
+            uri = source.info.uri,
+            cropRegion = region,
         )
-        binding.txtSafetyBadge.visibility = View.VISIBLE
-        binding.txtSafetyBadge.text = if (options.preset == QualityPreset.SAFE_212) {
-            "✓ 极速最稳规格：212×520 原生分辨率"
-        } else {
-            "✓ 高清安全规格：424×1040（手环流畅不爆内存）"
+
+        activeJob?.cancel()
+        activeJob = lifecycleScope.launch {
+            setBusy(true, getString(R.string.processing_hint))
+            try {
+                val slice = withContext(Dispatchers.Default) {
+                    ImageProcessor.renderCropSlice(applicationContext, spec, source, options)
+                }
+                capturedSpecs.add(spec)
+                renderedSlices.add(slice)
+                refreshQueueUi(scrollToEnd = true)
+                updateCapturedBandsForCurrentSource()
+
+                val advance = SlicePlanner.advanceRegion(region, options.overlapRatio)
+                if (!advance.reachedBottom || advance.nextRegion != region) {
+                    binding.cropView.setCropRegion(advance.nextRegion)
+                    lastRegionPerSource[currentSourceIndex] = advance.nextRegion
+                }
+                if (advance.reachedBottom) {
+                    val hint = if (currentSourceIndex < loadedSources.lastIndex) {
+                        "已切到这张底部，可点「下一张」继续"
+                    } else {
+                        "已切到这张底部"
+                    }
+                    Toast.makeText(this@MainActivity, hint, Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "切图失败：${e.message ?: "未知错误"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } finally {
+                setBusy(false)
+            }
         }
     }
 
+    private fun stepCropWindowDown() {
+        val region = binding.cropView.getCurrentCropRegion() ?: return
+        val advance = SlicePlanner.advanceRegion(region, currentOptions().overlapRatio)
+        binding.cropView.setCropRegion(advance.nextRegion)
+        lastRegionPerSource[currentSourceIndex] = advance.nextRegion
+        if (advance.reachedBottom) {
+            Toast.makeText(this, "已经到图片底部了", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun autoSliceCurrentSource() {
+        val sourceIdx = currentSourceIndex
+        val source = loadedSources.getOrNull(sourceIdx) ?: return
+        val region = binding.cropView.getCurrentCropRegion() ?: return
+        val options = currentOptions()
+        val regions = SlicePlanner.planVerticalSlicesFromRegion(region, options.overlapRatio)
+
+        activeJob?.cancel()
+        activeJob = lifecycleScope.launch {
+            setBusy(true, getString(R.string.processing_hint))
+            try {
+                val newSpecs = regions.map { r ->
+                    CapturedSliceSpec(
+                        id = nextSliceId++,
+                        sourceIndex = sourceIdx,
+                        uri = source.info.uri,
+                        cropRegion = r,
+                    )
+                }
+                val newRendered = withContext(Dispatchers.Default) {
+                    newSpecs.map { spec ->
+                        ImageProcessor.renderCropSlice(applicationContext, spec, source, options)
+                    }
+                }
+
+                // Replace previous slices of this source to keep order clean
+                previewAdapter.submitList(emptyList(), loadedSources.size > 1)
+                val removedIds = capturedSpecs.filter { it.sourceIndex == sourceIdx }.map { it.id }.toSet()
+                capturedSpecs.removeAll { it.id in removedIds }
+                val iter = renderedSlices.iterator()
+                while (iter.hasNext()) {
+                    val s = iter.next()
+                    if (s.id in removedIds) {
+                        if (!s.bitmap.isRecycled) s.bitmap.recycle()
+                        iter.remove()
+                    }
+                }
+
+                capturedSpecs.addAll(newSpecs)
+                renderedSlices.addAll(newRendered)
+                refreshQueueUi(scrollToEnd = true)
+                updateCapturedBandsForCurrentSource()
+                Toast.makeText(
+                    this@MainActivity,
+                    "已按当前缩放自动切出 ${newRendered.size} 张",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "自动切图失败：${e.message ?: "未知错误"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun rerenderCapturedQueue() {
+        if (capturedSpecs.isEmpty()) return
+        val options = currentOptions()
+        val specsSnapshot = capturedSpecs.toList()
+        val sourcesSnapshot = loadedSources.toList()
+
+        activeJob?.cancel()
+        activeJob = lifecycleScope.launch {
+            setBusy(true, getString(R.string.processing_hint))
+            try {
+                val updated = withContext(Dispatchers.Default) {
+                    ImageProcessor.rerenderSpecs(applicationContext, specsSnapshot, sourcesSnapshot, options)
+                }
+                previewAdapter.submitList(emptyList(), loadedSources.size > 1)
+                releaseRenderedBitmapsOnly()
+                renderedSlices.addAll(updated)
+                refreshQueueUi()
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "重渲染失败：${e.message ?: "未知错误"}",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun removeSliceAt(position: Int, slice: ProcessedSlice) {
+        if (position !in renderedSlices.indices) return
+        previewAdapter.submitList(emptyList(), loadedSources.size > 1)
+        val removed = renderedSlices.removeAt(position)
+        capturedSpecs.removeAll { it.id == slice.id }
+        if (!removed.bitmap.isRecycled) {
+            removed.bitmap.recycle()
+        }
+        refreshQueueUi()
+        updateCapturedBandsForCurrentSource()
+    }
+
+    private fun clearCapturedQueue() {
+        if (renderedSlices.isEmpty()) return
+        previewAdapter.submitList(emptyList(), loadedSources.size > 1)
+        capturedSpecs.clear()
+        releaseRenderedBitmapsOnly()
+        refreshQueueUi()
+        updateCapturedBandsForCurrentSource()
+    }
+
+    private fun refreshQueueUi(scrollToEnd: Boolean = false) {
+        val hasItems = renderedSlices.isNotEmpty()
+        binding.layoutPreviewSection.visibility = if (hasItems) View.VISIBLE else View.GONE
+        binding.btnSaveGallery.isEnabled = hasItems
+
+        if (!hasItems) {
+            previewAdapter.submitList(emptyList(), loadedSources.size > 1)
+            binding.btnSaveGallery.text = getString(R.string.btn_save_gallery)
+            return
+        }
+
+        previewAdapter.submitList(renderedSlices.toList(), loadedSources.size > 1)
+        if (scrollToEnd) {
+            binding.recyclerPreviews.post {
+                if (renderedSlices.isNotEmpty()) {
+                    binding.recyclerPreviews.smoothScrollToPosition(renderedSlices.lastIndex)
+                }
+            }
+        }
+
+        val options = currentOptions()
+        val maxKb = (renderedSlices.maxOfOrNull { it.jpegBytes.size } ?: 0).let { (it + 1023) / 1024 }
+        val totalKb = renderedSlices.sumOf { it.jpegBytes.size }.let { (it + 1023) / 1024 }
+        val modeDesc = if (options.displayMode == BandDisplayMode.BAND_LANDSCAPE_ROTATED_90) {
+            "手环横屏看（旋转90°）"
+        } else {
+            "手环竖屏看（不旋转可滑看）"
+        }
+
+        binding.txtPreviewTitle.text = String.format(
+            Locale.US,
+            "待存切图 %d 张（%d×%d）",
+            renderedSlices.size,
+            options.outputWidth,
+            options.outputHeight,
+        )
+        binding.txtQueueStats.text = String.format(
+            Locale.US,
+            "%s · 单张最大 %d KB（共 %d KB）",
+            modeDesc,
+            maxKb,
+            totalKb,
+        )
+        binding.txtSafetyBadge.text = if (options.preset == QualityPreset.SAFE_212) {
+            String.format(Locale.US, "✓ 极速最稳 %d×%d（≤45 KB 防爆内存）", options.outputWidth, options.outputHeight)
+        } else {
+            String.format(Locale.US, "✓ 高清安全 %d×%d（≤110 KB 清晰防卡）", options.outputWidth, options.outputHeight)
+        }
+        binding.btnSaveGallery.text = String.format(
+            Locale.US,
+            "一键存入「手环切图」相册 (%d 张)",
+            renderedSlices.size,
+        )
+    }
+
     private fun saveSlicesToGallery() {
-        val result = currentResult ?: return
-        if (result.slices.isEmpty()) return
+        if (renderedSlices.isEmpty()) return
+        val snapshot = renderedSlices.toList()
 
         lifecycleScope.launch {
             setBusy(true, getString(R.string.saving_hint))
             try {
                 val count = withContext(Dispatchers.IO) {
-                    GalleryRepository.saveSlices(applicationContext, result.slices)
+                    GalleryRepository.saveSlices(applicationContext, snapshot)
                 }
                 refreshSavedCount()
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("已存入「手环切图」相册")
-                    .setMessage("成功保存 $count 张清晰切图。\n\n接下来请打开手环相册同步工具，从「手环切图」相册里按顺序勾选导入即可。")
+                    .setMessage("成功保存 $count 张切图。\n\n接下来请打开手环相册同步工具，从「手环切图」相册里按顺序勾选导入即可。")
                     .setPositiveButton("知道了", null)
                     .show()
             } catch (e: Exception) {
                 Toast.makeText(
                     this@MainActivity,
                     "保存失败：${e.message ?: "请检查存储空间"}",
-                    Toast.LENGTH_LONG
+                    Toast.LENGTH_LONG,
                 ).show()
             } finally {
                 setBusy(false)
@@ -322,7 +566,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(
                             this@MainActivity,
                             "已清空 $deleted 张旧切图",
-                            Toast.LENGTH_SHORT
+                            Toast.LENGTH_SHORT,
                         ).show()
                     }
                 }
@@ -351,11 +595,11 @@ class MainActivity : AppCompatActivity() {
         val title = TextView(this).apply {
             text = String.format(
                 Locale.US,
-                "第 %d 张 · %d×%d · %d KB（点击图片关闭）",
+                "第 %d 张 · %d×%d · %d KB（点图片关闭）",
                 index + 1,
                 slice.width,
                 slice.height,
-                kb
+                kb,
             )
             setTextColor(Color.WHITE)
             textSize = 15f
@@ -367,7 +611,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
-                1f
+                1f,
             )
             setOnClickListener { dialog.dismiss() }
         }
@@ -383,15 +627,30 @@ class MainActivity : AppCompatActivity() {
             binding.txtProgress.text = message
         }
         binding.btnPickImages.isEnabled = !busy
-        binding.btnSaveGallery.isEnabled = !busy && (currentResult?.slices?.isNotEmpty() == true)
+        binding.btnCaptureSlice.isEnabled = !busy && loadedSources.isNotEmpty()
+        binding.btnAutoSliceCurrent.isEnabled = !busy && loadedSources.isNotEmpty()
+        binding.btnSaveGallery.isEnabled = !busy && renderedSlices.isNotEmpty()
     }
 
-    private fun releaseCurrentBitmaps() {
-        currentResult?.slices?.forEach { slice ->
+    private fun releaseRenderedBitmapsOnly() {
+        renderedSlices.forEach { slice ->
             if (!slice.bitmap.isRecycled) {
                 slice.bitmap.recycle()
             }
         }
-        currentResult = null
+        renderedSlices.clear()
+    }
+
+    private fun releaseAllBitmaps() {
+        previewAdapter.submitList(emptyList(), false)
+        binding.cropView.setImageBitmap(null)
+        capturedSpecs.clear()
+        releaseRenderedBitmapsOnly()
+        loadedSources.forEach { src ->
+            if (!src.previewBitmap.isRecycled) {
+                src.previewBitmap.recycle()
+            }
+        }
+        loadedSources.clear()
     }
 }

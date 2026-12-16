@@ -6,6 +6,28 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $toolchain = Join-Path $root '.android-toolchain'
 
+if (-not (Test-Path $toolchain)) {
+    $dotGit = Join-Path $root '.git'
+    if (Test-Path $dotGit -PathType Leaf) {
+        $gitFileLine = Get-Content $dotGit -TotalCount 1
+        if ($gitFileLine -match '^gitdir:\s*(.+)$') {
+            $gitDir = $matches[1].Trim()
+            if (-not [System.IO.Path]::IsPathRooted($gitDir)) {
+                $gitDir = [System.IO.Path]::GetFullPath((Join-Path $root $gitDir))
+            }
+            $probe = $gitDir
+            for ($i = 0; $i -lt 4 -and $probe; $i++) {
+                $candidate = Join-Path $probe '.android-toolchain'
+                if (Test-Path $candidate) {
+                    $toolchain = $candidate
+                    break
+                }
+                $probe = Split-Path $probe -Parent
+            }
+        }
+    }
+}
+
 $javaHome = Join-Path $toolchain 'jdk17'
 $sdkDir = Join-Path $toolchain 'sdk'
 $gradleHome = Join-Path $toolchain 'gradle-home'

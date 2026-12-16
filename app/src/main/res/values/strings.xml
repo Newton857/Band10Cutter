@@ -1,23 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">手环切图</string>
-    <string name="app_subtitle">小米手环 10 专用 · 防卡顿清晰切图</string>
+    <string name="app_subtitle">小米手环 10 专用 · 固定横框精准防崩切图</string>
     <string name="btn_pick_images">选择截图（支持多张）</string>
     <string name="btn_save_gallery">一键存入「手环切图」相册</string>
     <string name="btn_clear_saved">清空已存切图 (%1$d)</string>
     <string name="summary_empty_title">还没选择截图</string>
-    <string name="summary_empty_desc">点下面蓝色大按钮选 PDF/笔记截图，自动切好适配手环 10，不再卡死。</string>
-    <string name="section_preview">切图预览（点小图可放大看清字）</string>
-    <string name="section_settings">切图设置（v0.1 调试开关）</string>
+    <string name="summary_empty_desc">点下面按钮选截图，固定横框可双指缩放、拖动对齐文字再切；支持「横屏铺满」或「竖屏滑看」。</string>
+    <string name="cropper_hint">单指拖动 · 双指缩放（双击重置宽度），左侧绿条标示已切范围</string>
+    <string name="btn_capture_slice">切这一张（加入待存）</string>
+    <string name="btn_step_down">下移一屏</string>
+    <string name="btn_reset_width">重置宽度</string>
+    <string name="btn_auto_slice_current">自动切全图</string>
+    <string name="btn_clear_queue">清空待存</string>
+    <string name="btn_prev_source">上一张</string>
+    <string name="btn_next_source">下一张</string>
+    <string name="btn_delete_slice">删除该张</string>
+    <string name="section_preview">待存切图（点图可放大看清字）</string>
+    <string name="section_settings">输出与显示设置</string>
     <string name="label_preset">清晰度档位</string>
-    <string name="preset_hd">高清看字\n424×1040</string>
-    <string name="preset_safe">极速最稳\n212×520</string>
-    <string name="label_orientation">观看方向</string>
-    <string name="orientation_landscape">横屏 90°\n字大 2.4 倍</string>
-    <string name="orientation_portrait">竖屏原样\n不旋转</string>
-    <string name="switch_trim_margins">自动裁掉状态栏和白边</string>
+    <string name="preset_hd">高清看字\n424×1040 级</string>
+    <string name="preset_safe">极速最稳\n212×520 级</string>
+    <string name="label_display_mode">手环显示方式（均由横框裁剪）</string>
+    <string name="display_band_landscape">手环横屏看\n旋转 90° 铺满长边</string>
+    <string name="display_band_portrait">手环竖屏看\n不旋转 · 可滑动看</string>
     <string name="switch_enhance_text">文字对比度增强（小字更锐利）</string>
     <string name="switch_invert_oled">黑底白字反色（手环护眼省电）</string>
+    <string name="loading_hint">正在载入高清原图…</string>
     <string name="processing_hint">正在切图压缩，请稍候…</string>
     <string name="saving_hint">正在存入「手环切图」相册…</string>
 </resources>

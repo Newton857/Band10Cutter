@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="136dp"
+    android:layout_width="148dp"
     android:layout_height="wrap_content"
     android:layout_marginEnd="10dp"
     android:clickable="true"
@@ -18,13 +18,34 @@
         android:orientation="vertical"
         android:padding="8dp">
 
-        <ImageView
-            android:id="@+id/imgThumb"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="196dp"
-            android:background="#E5E7EB"
-            android:contentDescription="@string/section_preview"
-            android:scaleType="fitCenter" />
+            android:layout_height="156dp"
+            android:background="#1F2937">
+
+            <ImageView
+                android:id="@+id/imgThumb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/section_preview"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/btnDeleteSlice"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="4dp"
+                android:background="#B0000000"
+                android:clickable="true"
+                android:contentDescription="@string/btn_delete_slice"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="×"
+                android:textColor="#FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/txtPageLabel"
@@ -32,7 +53,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:textColor="@color/brand_text_primary"
-            android:textSize="15sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
@@ -40,7 +61,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/brand_text_secondary"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 
 </com.google.android.material.card.MaterialCardView>
